@@ -31,6 +31,7 @@ from .const import (
     INVOICES_URL,
     LOGIN_URL,
     MY_SERVICES_URL,
+    REQUEST_TIMEOUT,
     TWO_FA_URL,
     TWO_FA_VALIDATE_URL,
     USER_AGENT,
@@ -102,7 +103,7 @@ class DigiApiClient:
             connector=connector,
             connector_owner=False,
             cookie_jar=aiohttp.CookieJar(),
-            timeout=session.timeout,
+            timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
             headers=self._default_headers,
         )
 

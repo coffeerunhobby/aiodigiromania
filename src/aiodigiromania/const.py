@@ -19,6 +19,9 @@ FIBERLINK_URL: Final = f"{BASE_URL}/my-account/my-services/fiberlink"
 # Connection (PPPoE session) logs for a FiberLink line; returns a sessions table.
 CONNECTION_LOGS_URL: Final = f"{BASE_URL}/my-account/my-services/fiberlink-logs-xhr"
 
+# Seconds per request; the invoices page can be slow to build.
+REQUEST_TIMEOUT: Final = 60
+
 USER_AGENT: Final = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
