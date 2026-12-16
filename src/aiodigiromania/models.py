@@ -48,6 +48,22 @@ class AddressInvoices:
     history: list[dict[str, Any]]
     unpaid_count: int
 
+    @property
+    def unpaid(self) -> list[dict[str, Any]]:
+        """The invoices with something left to pay."""
+        return [
+            item
+            for item in [i for i in self.history if i] or [self.latest]
+            if float(item.get("rest") or 0.0) > 0
+            or "neach" in str(item.get("status") or "").lower()
+        ]
+
+    @property
+    def amount_due(self) -> float:
+        """What is left to pay at this address, partial payments included."""
+        due = (float(item.get("rest") or item.get("amount") or 0.0) for item in self.unpaid)
+        return round(sum(max(amount, 0.0) for amount in due), 2)
+
 
 @dataclass(slots=True)
 class ConnectionSession:
@@ -77,6 +93,11 @@ class DigiData:
     invoices_by_address: dict[str, AddressInvoices]
     last_update: datetime
     needs_reauth: bool = False
+
+    @property
+    def total_due(self) -> float:
+        """What is left to pay across all the addresses of the account."""
+        return round(sum(a.amount_due for a in self.invoices_by_address.values()), 2)
 
 
 # ── Auth-flow value objects ─────────────────────────────

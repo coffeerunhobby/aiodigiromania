@@ -26,7 +26,8 @@ async with aiohttp.ClientSession() as session:
 
     data = await client.async_fetch_data()
     for address in data.invoices_by_address.values():
-        print(address.address, address.latest["amount"], address.unpaid_count)
+        print(address.address, address.latest["amount"], address.amount_due)
+    print("to pay in all:", data.total_due)
 
     cookies = client.export_cookies()  # keep these safe: they are a working login
     await client.close()
