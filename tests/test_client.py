@@ -8,6 +8,7 @@ from typing import Any
 
 import aiohttp
 import pytest
+from yarl import URL
 
 from aiodigiromania import (
     DigiAccountSelectionRequired,
@@ -114,6 +115,21 @@ async def test_cookies_survive_an_export_and_import(client):
     assert [(c["key"], c["value"], c["domain"]) for c in exported] == [("sid", "synthetic", "www.digi.ro")]
     client.import_cookies([])
     assert client.export_cookies() == []
+
+
+@pytest.mark.parametrize("domain", ["www.digi.ro", ".digi.ro", "digi.ro"])
+async def test_an_imported_cookie_is_sent_to_the_portal(client, domain):
+    client.import_cookies([{"key": "sid", "value": "synthetic", "domain": domain, "secure": True}])
+    sent = client._session.cookie_jar.filter_cookies(URL(INVOICES_URL))
+    assert sent["sid"].value == "synthetic"
+
+
+@pytest.mark.parametrize("answer", [Answer("busy", 429), Answer("down", 503), Answer("", 204), Answer(" ")])
+async def test_no_answer_to_the_login_is_not_a_wrong_password(portal, client, answer):
+    answer.url = LOGIN_PAGE
+    portal.on(LOGIN_URL, answer)
+    with pytest.raises(DigiConnectionError):
+        await client.login("user@example.com", "pw")
 
 
 async def test_login_returns_where_digi_sends_us(portal, client):
@@ -277,7 +293,7 @@ async def test_no_internet_service_is_told_apart_from_no_answer(portal, client):
 async def test_connection_logs(portal, client):
     args = ("1", "ABCDV000000001", "2026-11-01", "2026-11-30")
     logs = Answer(page("connection_logs.html"))
-    portal.on(CONNECTION_LOGS_URL, logs, Answer("popup-content-error"), TimeoutError())
+    portal.on(CONNECTION_LOGS_URL, logs, Answer("popup-content-error"), Answer("busy", 429))
     assert await client.async_fetch_connection_logs(*args)
     assert await client.async_fetch_connection_logs(*args) == []
     with pytest.raises(DigiConnectionError):

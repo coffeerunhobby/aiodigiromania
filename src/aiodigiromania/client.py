@@ -16,6 +16,7 @@ import json
 import logging
 from datetime import UTC, datetime
 from html import unescape
+from http.cookies import SimpleCookie
 from typing import Any
 
 import aiohttp
@@ -158,10 +159,15 @@ class DigiApiClient:
             if not domain or not key:
                 continue
 
-            jar.update_cookies(
-                {key: value},
-                response_url=URL(f"https://{domain.lstrip('.')}"),
-            )
+            # With its domain, so that a cookie for all of digi.ro still reaches
+            # www.digi.ro after a restart.
+            cookie: SimpleCookie = SimpleCookie()
+            cookie[key] = value
+            cookie[key]["domain"] = domain.lstrip(".")
+            cookie[key]["path"] = str(item.get("path") or "/")
+            if item.get("secure"):
+                cookie[key]["secure"] = True
+            jar.update_cookies(cookie, response_url=URL(f"https://{domain.lstrip('.')}"))
 
     # ── Login ───────────────────────────────────────────────────────────────
     async def begin_login(self, email: str, password: str) -> tuple[str, str]:
@@ -183,6 +189,9 @@ class DigiApiClient:
         text = await self._read_text(resp)
         final_url = str(resp.url)
 
+        # Blocked, throttled or down: that says nothing about the password.
+        if resp.status in (204, 429) or resp.status >= 500 or not text.strip():
+            raise DigiConnectionError(f"Digi did not answer the login (HTTP {resp.status})")
         if "auth/login" in final_url and "2fa" not in final_url:
             raise DigiAuthError("Invalid credentials")
 
@@ -376,6 +385,14 @@ class DigiApiClient:
         )
         return {option.value: option.label for option in options if option.value}
 
+    @staticmethod
+    def _check_answer(resp: aiohttp.ClientResponse, html: str) -> None:
+        """Raise when the page is not an answer at all: login page, error or blank."""
+        if "/auth/" in str(resp.url):
+            raise DigiReauthRequired("Session expired")
+        if resp.status == 429 or resp.status >= 500 or not html.strip():
+            raise DigiConnectionError(f"Digi returned no usable page (HTTP {resp.status})")
+
     async def async_fetch_internet(self, address_id: str) -> dict[str, Any] | None:
         """Read internet-service details (IP, plan) for an address-id.
 
@@ -396,12 +413,7 @@ class DigiApiClient:
             },
         )
         html = await self._read_text(resp)
-        if "/auth/" in str(resp.url):
-            raise DigiReauthRequired("Session expired")
-        if resp.status == 429 or resp.status >= 500 or not html.strip():
-            raise DigiConnectionError(
-                f"Digi returned no internet details (HTTP {resp.status})"
-            )
+        self._check_answer(resp, html)
         if resp.status != 200:
             return None
         return _parse_internet(html)
@@ -418,7 +430,7 @@ class DigiApiClient:
         ``date_from``/``date_to`` are ``YYYY-MM-DD`` (the format the datepicker
         actually submits, despite its ``dd/mm/yyyy`` placeholder). Returns the
         sessions newest-first, or an empty list when Digi has none to show.
-        Raises :class:`DigiConnectionError` when Digi cannot be reached.
+        Raises like :meth:`async_fetch_internet` when there was no usable answer.
         """
         resp = await self._request(
             "POST",
@@ -437,6 +449,7 @@ class DigiApiClient:
             },
         )
         html = await self._read_text(resp)
+        self._check_answer(resp, html)
         if resp.status != 200 or "popup-content-error" in html:
             return []
         return _parse_connection_logs(html)
